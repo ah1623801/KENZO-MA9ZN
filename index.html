@@ -1,0 +1,683 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>KENZO | نظام إدارة المخزن والمبيعات</title>
+  
+  <!-- PWA & Mobile Meta Tags -->
+  <link rel="manifest" href="./manifest.json">
+  <meta name="theme-color" content="#080c14">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="KENZO">
+  <link rel="apple-touch-icon" href="./icons/icon-192.svg">
+  <link rel="icon" type="image/svg+xml" href="./icons/icon-192.svg">
+
+  <!-- Stylesheet -->
+  <link rel="stylesheet" href="./css/style.css">
+
+  <!-- Supabase JS Client via CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+
+  <div class="app-container">
+    
+    <!-- Top Header -->
+    <header class="glass app-header">
+      <div class="brand-section">
+        <img src="./icons/icon-192.svg" alt="KENZO Logo" class="brand-logo">
+        <div class="brand-title-wrap">
+          <h1>KENZO</h1>
+          <p>نظام إدارة المخزون ونقاط البيع الذكي</p>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <!-- PWA Install Button -->
+        <button id="btnInstallApp" class="btn btn-secondary" style="display: none;">
+          📲 تثبيت التطبيق
+        </button>
+
+        <button id="btnAddItem" class="btn btn-primary">
+          ➕ إضافة صنف جديد
+        </button>
+      </div>
+    </header>
+
+    <!-- Top Key Metrics Dashboard -->
+    <section class="metrics-grid">
+      <!-- Metric 1: Today's Sales -->
+      <div class="glass metric-card" style="--card-accent: var(--emerald-400);">
+        <div class="metric-header">
+          <span class="metric-title">مبيعات اليوم (الإيراد)</span>
+          <div class="metric-icon-wrap" style="color: var(--emerald-400);">💰</div>
+        </div>
+        <div id="metricTodaySales" class="metric-value">0.00 ج.م</div>
+        <div class="metric-sub">إجمالي إيراد اليوم الحالي</div>
+      </div>
+
+      <!-- Metric 2: Today's Pieces Sold -->
+      <div class="glass metric-card" style="--card-accent: var(--gold-400);">
+        <div class="metric-header">
+          <span class="metric-title">قطع بيعت اليوم</span>
+          <div class="metric-icon-wrap" style="color: var(--gold-400);">🛍️</div>
+        </div>
+        <div id="metricTodayPieces" class="metric-value">0 قطعة</div>
+        <div class="metric-sub">حجم المبيعات بالقطع اليوم</div>
+      </div>
+
+      <!-- Metric 3: Current Total Stock -->
+      <div class="glass metric-card" style="--card-accent: var(--cyan-400);">
+        <div class="metric-header">
+          <span class="metric-title">رصيد المخزن الكلي</span>
+          <div class="metric-icon-wrap" style="color: var(--cyan-400);">📦</div>
+        </div>
+        <div id="metricTotalPieces" class="metric-value">0 قطعة</div>
+        <div class="metric-sub">إجمالي القطع المتوفرة حالياً</div>
+      </div>
+
+      <!-- Metric 4: Total Inventory Value -->
+      <div class="glass metric-card" style="--card-accent: var(--indigo-400);">
+        <div class="metric-header">
+          <span class="metric-title">القيمة المالية للمخزون</span>
+          <div class="metric-icon-wrap" style="color: var(--indigo-400);">🏷️</div>
+        </div>
+        <div id="metricTotalValue" class="metric-value">0.00 ج.م</div>
+        <div class="metric-sub">سعر بيع البضاعة المتوفرة</div>
+      </div>
+    </section>
+
+    <!-- Navigation Tabs -->
+    <nav class="glass tabs-nav">
+      <button class="tab-btn active" data-target="tabInventory">
+        <span>📦</span> أصناف المخزن والبيع السريع
+      </button>
+      <button class="tab-btn" data-target="tabInvoices">
+        <span>🧾</span> نظام الفواتير
+      </button>
+      <button class="tab-btn" data-target="tabReports">
+        <span>📊</span> تقرير مبيعات يوم محدد
+      </button>
+      <button class="tab-btn" data-target="tabLedger">
+        <span>📑</span> سجل الفواتير الكامل
+      </button>
+    </nav>
+
+    <!-- TAB 1: INVENTORY & QUICK SALE -->
+    <section id="tabInventory" class="tab-panel active">
+      <div class="section-toolbar">
+        <div class="search-box-wrap">
+          <span class="search-icon">🔍</span>
+          <input type="text" id="searchInput" class="search-input" placeholder="ابحث باسم الصنف أو القسم (مثال: بولو، بنطلون، جاكيت)...">
+        </div>
+
+        <div id="categoryPills" class="filter-pills">
+          <button class="pill-btn active" data-category="all">الكل</button>
+          <button class="pill-btn" data-category="ملابس علوية">ملابس علوية</button>
+          <button class="pill-btn" data-category="ملابس سفلية">ملابس سفلية</button>
+          <button class="pill-btn" data-category="ملابس شتوية">ملابس شتوية</button>
+          <button class="pill-btn" data-category="ملابس رياضية">ملابس رياضية</button>
+        </div>
+      </div>
+
+      <!-- Items Grid -->
+      <div id="itemsGrid" class="items-grid">
+        <!-- Rendered dynamically via app.js -->
+      </div>
+    </section>
+
+    <!-- TAB 2: INVOICING & POS CART SYSTEM -->
+    <section id="tabInvoices" class="tab-panel">
+      <!-- Section 1: Create Invoice (POS layout) -->
+      <div class="glass report-card" style="margin-bottom: 24px;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 12px;">
+          <div>
+            <h3 style="font-weight: 800; color: #fff;">🧾 إنشاء فاتورة مبيعات جديدة</h3>
+            <p style="font-size: 0.85rem; color: var(--text-muted);">اضغط على الأصناف لإضافتها للسلة وحساب الخصم والطباعة الفورية</p>
+          </div>
+          <button id="btnClearCart" class="btn btn-secondary btn-icon">
+            🧹 تفريغ السلة
+          </button>
+        </div>
+
+        <div class="invoice-creator-layout">
+          <!-- Left: Items Selection Catalog -->
+          <div class="pos-catalog-panel">
+            <div style="position: relative;">
+              <span class="search-icon">🔍</span>
+              <input type="text" id="posSearchInput" class="search-input" placeholder="بحث سريع لإضافة صنف للفاتورة...">
+            </div>
+            <div id="posCatalogGrid" class="pos-catalog-grid">
+              <!-- Rendered items chips -->
+            </div>
+          </div>
+
+          <!-- Right: Cart & Checkout Details -->
+          <div class="glass cart-panel">
+            <h4 style="font-weight: 800; color: var(--gold-400); margin-bottom: 14px; display: flex; justify-content: space-between;">
+              <span>محتويات الفاتورة</span>
+              <span id="cartCountBadge" style="font-size: 0.85rem; color: var(--text-secondary);">(0 أصناف)</span>
+            </h4>
+
+            <div id="cartItemsList" class="cart-items-list">
+              <div style="text-align: center; color: var(--text-muted); padding: 36px 0;">
+                السلة فارغة. اضغط على أي صنف من القائمة لإضافته.
+              </div>
+            </div>
+
+            <!-- Customer & Payment inputs -->
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px;">
+              <div class="form-group" style="margin-bottom: 0;">
+                <label class="form-label" style="font-size: 0.78rem;">اسم العميل (اختياري)</label>
+                <input type="text" id="invCustomerName" class="form-control" placeholder="عميل نقدي" style="padding: 8px 12px; font-size: 0.88rem;">
+              </div>
+              <div class="form-group" style="margin-bottom: 0;">
+                <label class="form-label" style="font-size: 0.78rem;">رقم هاتف العميل</label>
+                <input type="tel" id="invCustomerPhone" class="form-control" placeholder="01xxxxxxxxx" style="padding: 8px 12px; font-size: 0.88rem;">
+              </div>
+            </div>
+
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px;">
+              <div class="form-group" style="margin-bottom: 0;">
+                <label class="form-label" style="font-size: 0.78rem;">طريقة الدفع</label>
+                <select id="invPaymentMethod" class="form-control" style="padding: 8px 12px; font-size: 0.88rem;">
+                  <option value="كاش">كاش (نقدي)</option>
+                  <option value="فيزا / بطاقة">فيزا / بطاقة</option>
+                  <option value="تحويل بنكي / محفظة">تحويل بنكي / محفظة</option>
+                </select>
+              </div>
+              <div class="form-group" style="margin-bottom: 0;">
+                <label class="form-label" style="font-size: 0.78rem;">قيمة الخصم (ج.م)</label>
+                <input type="number" id="invDiscount" class="form-control" min="0" step="1" value="0" style="padding: 8px 12px; font-size: 0.88rem;">
+              </div>
+            </div>
+
+            <!-- Totals Box -->
+            <div class="cart-totals-box">
+              <div class="cart-total-line">
+                <span>المجموع قبل الخصم:</span>
+                <span id="cartSubtotal" style="font-weight: 700; color: #fff;">0.00 ج.م</span>
+              </div>
+              <div class="cart-total-line">
+                <span>الخصم المطبق:</span>
+                <span id="cartDiscountDisplay" style="font-weight: 700; color: var(--rose-400);">- 0.00 ج.م</span>
+              </div>
+              <div class="cart-total-line grand">
+                <span>صافي الإجمالي:</span>
+                <span id="cartGrandTotal">0.00 ج.م</span>
+              </div>
+            </div>
+
+            <button id="btnSubmitInvoice" class="btn btn-success" style="width: 100%; padding: 14px; font-size: 1.05rem;">
+              🧾 إصدار الفاتورة وحفظها بالمخزن
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Section 2: Invoices Archive Table -->
+      <div class="glass report-card">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px;">
+          <div>
+            <h3 style="font-weight: 800; color: #fff;">📁 أرشيف الفواتير المصدرة</h3>
+            <p style="font-size: 0.85rem; color: var(--text-muted);">استعراض وطباعة أي فاتورة سابقة تم إنشاؤها في النظام</p>
+          </div>
+        </div>
+
+        <div class="table-responsive">
+          <table class="modern-table">
+            <thead>
+              <tr>
+                <th>رقم الفاتورة</th>
+                <th>التاريخ والوقت</th>
+                <th>اسم العميل</th>
+                <th>طريقة الدفع</th>
+                <th>عدد الأصناف</th>
+                <th>الإجمالي</th>
+                <th>الإجراء</th>
+              </tr>
+            </thead>
+            <tbody id="invoicesArchiveTableBody">
+              <!-- Rendered via JS -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: DATE REPORTS & SPECIFIC DAY INQUIRY -->
+    <section id="tabReports" class="tab-panel">
+      <div class="glass report-card">
+        <div class="date-picker-bar">
+          <label style="font-weight: 700; color: #fff;">اختر تاريخ الاستعلام:</label>
+          <input type="date" id="reportDateInput" class="date-input">
+          <div class="date-shortcuts" id="dateShortcutsContainer">
+            <button type="button" id="btnReportToday" class="btn btn-secondary btn-icon" title="اليوم">اليوم</button>
+            <button type="button" id="btnReportYesterday" class="btn btn-secondary btn-icon" title="أمس">أمس</button>
+            <button type="button" id="btnReportAll" class="btn btn-secondary btn-icon" title="كل المبيعات من بداية التطبيق حتى الآن">الكل (من البداية للآن)</button>
+          </div>
+        </div>
+
+        <!-- Summary for the selected date -->
+        <div class="date-summary-box">
+          <div class="summary-stat-block">
+            <span class="label">إجمالي القطع المباعة في هذا اليوم</span>
+            <span id="reportSummaryPieces" class="value">0 قطعة</span>
+          </div>
+          <div class="summary-stat-block">
+            <span class="label">إجمالي إيراد المبيعات (المبلغ المحصل)</span>
+            <span id="reportSummaryRevenue" class="value" style="color: var(--emerald-400);">0.00 ج.م</span>
+          </div>
+          <div class="summary-stat-block">
+            <span class="label">عدد عمليات البيع المنفذة</span>
+            <span id="reportSummaryTxCount" class="value" style="color: var(--cyan-400);">0 عملية</span>
+          </div>
+        </div>
+
+        <!-- Invoices & Sales Table -->
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; flex-wrap: wrap; gap: 10px;">
+          <div>
+            <h3 id="reportTableTitle" style="font-weight: 800; color: #fff; margin-bottom: 4px;">🧾 فواتير مبيعات هذا اليوم:</h3>
+            <p id="reportTableSubtitle" style="font-size: 0.85rem; color: var(--gold-400); margin: 0;">💡 اضغط على أي فاتورة لفتح وطباعة كافة التفاصيل والمعلومات بالكامل</p>
+          </div>
+          <div style="display: flex; gap: 8px;">
+            <button type="button" id="btnViewReportInvoices" class="btn btn-primary btn-sm" style="font-size: 0.8rem; padding: 6px 12px;">🧾 عرض الفواتير</button>
+            <button type="button" id="btnViewReportItems" class="btn btn-secondary btn-sm" style="font-size: 0.8rem; padding: 6px 12px;">📊 تجميع الأصناف</button>
+          </div>
+        </div>
+
+        <div class="table-responsive">
+          <table class="modern-table">
+            <thead id="reportTableHeader">
+              <tr>
+                <th>رقم الفاتورة</th>
+                <th>الوقت</th>
+                <th>اسم العميل</th>
+                <th>طريقة الدفع</th>
+                <th>الأصناف والقطع</th>
+                <th>الإجمالي الصافي</th>
+                <th>التفاصيل</th>
+              </tr>
+            </thead>
+            <tbody id="reportBreakdownTableBody">
+              <!-- Rendered via JavaScript -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: COMPLETE INVOICES LEDGER -->
+    <section id="tabLedger" class="tab-panel">
+      <div class="glass report-card">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 10px;">
+          <div>
+            <h3 style="font-weight: 800; color: #fff; margin-bottom: 4px;">📑 سجل الفواتير الكامل</h3>
+            <p style="font-size: 0.85rem; color: var(--gold-400); margin: 0;">💡 اضغط على أي فاتورة لفتح وطباعة كافة التفاصيل والمعلومات بالكامل</p>
+          </div>
+        </div>
+
+        <div class="table-responsive">
+          <table class="modern-table">
+            <thead>
+              <tr>
+                <th>رقم الفاتورة</th>
+                <th>التاريخ والوقت</th>
+                <th>اسم العميل</th>
+                <th>طريقة الدفع</th>
+                <th>الأصناف والقطع</th>
+                <th>الإجمالي الصافي</th>
+                <th>التفاصيل</th>
+              </tr>
+            </thead>
+            <tbody id="transactionsTableBody">
+              <!-- Rendered via JavaScript -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+  <!-- MODALS -->
+
+  <!-- 1. Modal: Add New Item -->
+  <div id="modalAddItem" class="modal-overlay">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 class="modal-title">➕ إضافة صنف جديد للمخزن</h3>
+        <button class="btn-close-modal">&times;</button>
+      </div>
+      <form id="formAddItem">
+        <div class="modal-body">
+          <div class="form-group">
+            <label class="form-label">اسم الصنف *</label>
+            <input type="text" id="addItemName" class="form-control" placeholder="مثال: قميص كتان كاجوال" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label">القسم / التصنيف</label>
+            <input type="text" id="addItemCategory" class="form-control" placeholder="مثال: ملابس علوية" list="categoriesList">
+            <datalist id="categoriesList">
+              <option value="ملابس علوية">
+              <option value="ملابس سفلية">
+              <option value="ملابس شتوية">
+              <option value="ملابس رياضية">
+              <option value="إكسسوارات">
+            </datalist>
+          </div>
+          <div class="form-group">
+            <label class="form-label">توزيع كميات المقاسات (من 1 إلى 26) *</label>
+            <div id="addItemSizesGrid" class="sizes-editor-grid">
+              <!-- Rendered via JS -->
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">إجمالي رصيد الصنف بالمخزن (يحسب تلقائياً)</label>
+            <input type="number" id="addItemQuantity" class="form-control" value="0" min="0" readonly style="background: rgba(0,0,0,0.3); color: var(--gold-400); font-weight: 800;">
+          </div>
+          <div class="form-group">
+            <label class="form-label">سعر البيع للقطعة (ج.م) *</label>
+            <input type="number" id="addItemPrice" class="form-control" step="0.5" value="250.00" min="0" required>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary btn-close-modal">إلغاء</button>
+          <button type="submit" class="btn btn-primary">حفظ وإضافة الصنف</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 2. Modal: Edit Item Quantity & Price -->
+  <div id="modalEditItem" class="modal-overlay">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 class="modal-title">✏️ تعديل بيانات الصنف</h3>
+        <button class="btn-close-modal">&times;</button>
+      </div>
+      <form id="formEditItem">
+        <input type="hidden" id="editItemId">
+        <div class="modal-body">
+          <div class="form-group">
+            <label class="form-label">اسم الصنف *</label>
+            <input type="text" id="editItemName" class="form-control" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label">القسم / التصنيف</label>
+            <input type="text" id="editItemCategory" class="form-control">
+          </div>
+          <div class="form-group">
+            <label class="form-label">تعديل كمية كل مقاس (من 1 إلى 26)</label>
+            <div id="editItemSizesGrid" class="sizes-editor-grid">
+              <!-- Rendered via JS -->
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">إجمالي رصيد الصنف بالمخزن (تلقائي)</label>
+            <input type="number" id="editItemQuantity" class="form-control" min="0" readonly style="background: rgba(0,0,0,0.3); color: var(--gold-400); font-weight: 800;">
+          </div>
+          <div class="form-group">
+            <label class="form-label">سعر البيع (ج.م) *</label>
+            <input type="number" id="editItemPrice" class="form-control" step="0.5" min="0" required>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary btn-close-modal">إلغاء</button>
+          <button type="submit" class="btn btn-primary">حفظ التعديلات</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 3. Modal: Quick Sell Custom Quantity -->
+  <div id="modalQuickSell" class="modal-overlay">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 class="modal-title">🛍️ تسجيل بيع مخصص</h3>
+        <button class="btn-close-modal">&times;</button>
+      </div>
+      <form id="formQuickSell">
+        <div class="modal-body">
+          <div style="background: rgba(0,0,0,0.25); padding: 14px; border-radius: var(--radius-md); margin-bottom: 16px;">
+            <div style="font-size: 0.85rem; color: var(--text-muted);">الصنف:</div>
+            <div id="qsItemName" style="font-size: 1.25rem; font-weight: 800; color: #fff;">-</div>
+            <div style="font-size: 0.85rem; color: var(--text-secondary); margin-top: 4px;">
+              الرصيد المتاح بالمخزن: <strong id="qsCurrentStock" style="color: var(--emerald-400); font-family: 'Outfit';">0</strong> قطعة
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label">اختر المقاس المراد بيعه *</label>
+            <select id="qsSize" class="form-control" required>
+              <!-- Populated dynamically via JS -->
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label">الكمية المباعة (عدد القطع) *</label>
+            <input type="number" id="qsQuantity" class="form-control" value="1" min="1" required>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label">سعر البيع للقطعة (ج.م)</label>
+            <input type="number" id="qsPrice" class="form-control" step="0.5" min="0" required>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label">ملاحظة العملية (اختياري)</label>
+            <input type="text" id="qsNote" class="form-control" placeholder="مثال: عميل نقدي / خصم خاص">
+          </div>
+
+          <div style="background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(16, 185, 129, 0.3); padding: 14px; border-radius: var(--radius-md); display: flex; justify-content: space-between; align-items: center;">
+            <span style="font-weight: 700;">المبلغ الإجمالي للبيع:</span>
+            <span id="qsTotalCalc" style="font-size: 1.35rem; font-weight: 900; color: var(--emerald-400); font-family: 'Outfit';">0.00 ج.م</span>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary btn-close-modal">إلغاء</button>
+          <button type="submit" class="btn btn-success">تأكيد عملية البيع</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 4. Modal: Restock / Purchase -->
+  <div id="modalRestock" class="modal-overlay">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 class="modal-title">➕ توريد وشراء بضاعة للمخزن</h3>
+        <button class="btn-close-modal">&times;</button>
+      </div>
+      <form id="formRestock">
+        <div class="modal-body">
+          <div style="background: rgba(0,0,0,0.25); padding: 14px; border-radius: var(--radius-md); margin-bottom: 16px;">
+            <div style="font-size: 0.85rem; color: var(--text-muted);">الصنف:</div>
+            <div id="restockItemName" style="font-size: 1.25rem; font-weight: 800; color: #fff;">-</div>
+            <div style="font-size: 0.85rem; color: var(--text-secondary); margin-top: 4px;">
+              الرصيد الحالي بالمخزن: <strong id="restockCurrentStock" style="color: var(--gold-400); font-family: 'Outfit';">0</strong> قطعة
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label">المقاس المراد توريده</label>
+            <select id="restockSize" class="form-control">
+              <option value="ALL">توزيع على جميع المقاسات (1 إلى 26)</option>
+              <!-- Populated with sizes via JS -->
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label">الكمية المشتراة / الموردة (قطع) *</label>
+            <input type="number" id="restockQuantity" class="form-control" value="10" min="1" required>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label">سعر التكلفة أو البيع المعتمد (ج.م)</label>
+            <input type="number" id="restockPrice" class="form-control" step="0.5" min="0" required>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label">ملاحظة التوريد</label>
+            <input type="text" id="restockNote" class="form-control" value="توريد بضاعة جديدة للمخزن">
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary btn-close-modal">إلغاء</button>
+          <button type="submit" class="btn btn-primary">إضافة الكمية للمخزن</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 5. Modal: Settings & Cloud Connection -->
+  <div id="modalSettings" class="modal-overlay">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 class="modal-title">⚙️ إعدادات سحابة Supabase</h3>
+        <button class="btn-close-modal">&times;</button>
+      </div>
+      <form id="formSettings">
+        <div class="modal-body">
+          <div class="form-group">
+            <label class="form-label">Supabase Project URL</label>
+            <input type="url" id="cfgSupabaseUrl" class="form-control" placeholder="https://xxxxxxxx.supabase.co" required>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Supabase Anon Public Key</label>
+            <input type="password" id="cfgSupabaseKey" class="form-control" placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..." required>
+          </div>
+          <div style="font-size: 0.82rem; color: var(--text-muted); line-height: 1.6;">
+            💡 يتم تخزين بيانات الربط محلياً في متصفحك بشكل آمن، وتتصل مباشرة بقاعدة بيانات Supabase الخاصة بك عبر HTTPS.
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary btn-close-modal">إغلاق</button>
+          <button type="submit" class="btn btn-primary">حفظ واختبار الاتصال</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Item Details & Granular Sizes Management -->
+  <div id="modalItemDetails" class="modal-overlay">
+    <div class="modal-box" style="max-width: 660px;">
+      <div class="modal-header">
+        <div>
+          <div style="display: flex; align-items: center; gap: 8px;">
+            <h3 class="modal-title" id="detItemName">-</h3>
+            <span class="item-category-tag" id="detItemCategory">عام</span>
+          </div>
+          <p style="font-size: 0.8rem; color: var(--text-muted); margin-top: 2px;">تفاصيل الصنف وإدارة المقاسات المتوفرة والكميات</p>
+        </div>
+        <button class="btn-close-modal">&times;</button>
+      </div>
+
+      <div class="modal-body">
+        <!-- Summary metrics -->
+        <div class="item-details-summary-bar">
+          <div class="details-stat-box">
+            <span class="details-stat-label">سعر البيع</span>
+            <span class="details-stat-val" id="detItemPrice" style="color: var(--gold-400);">0.00 ج.م</span>
+          </div>
+          <div class="details-stat-box">
+            <span class="details-stat-label">إجمالي رصيد المخزن</span>
+            <span class="details-stat-val" id="detItemTotalQty" style="color: var(--emerald-400);">0 قطعة</span>
+          </div>
+          <div class="details-stat-box">
+            <span class="details-stat-label">القيمة الإجمالية</span>
+            <span class="details-stat-val" id="detItemTotalVal" style="color: var(--cyan-400);">0.00 ج.م</span>
+          </div>
+        </div>
+
+        <!-- Add New Size Form Box -->
+        <form id="formAddNewSize" class="add-size-inline-box">
+          <div class="add-size-input-wrap">
+            <label class="form-label" style="font-size: 0.76rem;">رقم أو اسم المقاس الجديد</label>
+            <input type="text" id="newSizeNameInput" class="form-control" placeholder="مثال: 28 أو 30 أو L" style="padding: 8px 12px; font-size: 0.9rem;" required>
+          </div>
+          <div class="add-size-input-wrap" style="max-width: 120px;">
+            <label class="form-label" style="font-size: 0.76rem;">الكمية الأولية</label>
+            <input type="number" id="newSizeQtyInput" class="form-control" value="5" min="0" style="padding: 8px 12px; font-size: 0.9rem;" required>
+          </div>
+          <button type="submit" class="btn btn-primary" style="padding: 9px 16px; font-size: 0.88rem;">
+            ➕ إضافة المقاس
+          </button>
+        </form>
+
+        <!-- Sizes List -->
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+          <h4 style="font-size: 0.95rem; font-weight: 800; color: #fff;">
+            قائمة المقاسات المسجلة للصنف:
+          </h4>
+          <span id="detSizesCountBadge" style="font-size: 0.8rem; color: var(--text-muted);">(0 مقاس)</span>
+        </div>
+
+        <div id="detSizesList" class="sizes-mgmt-list">
+          <!-- Rendered dynamically via JS -->
+        </div>
+      </div>
+
+      <div class="modal-footer" style="justify-content: space-between;">
+        <div style="display: flex; gap: 8px;">
+          <button type="button" id="btnDetQuickSell" class="btn btn-success btn-icon">
+            🛍️ بيع من هذا الصنف
+          </button>
+          <button type="button" id="btnDetRestock" class="btn btn-secondary btn-icon">
+            ➕ توريد بضاعة
+          </button>
+        </div>
+        <button type="button" class="btn btn-secondary btn-close-modal">إغلاق</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 6. Modal: Quick Size Picker (1-Click Sales & POS Size Selection) -->
+  <div id="modalQuickSizePicker" class="modal-overlay">
+    <div class="modal-box" style="max-width: 480px;">
+      <div class="modal-header">
+        <div>
+          <h3 class="modal-title" id="qspItemTitle">اختر المقاس</h3>
+          <p style="font-size: 0.8rem; color: var(--text-muted);" id="qspSubTitle">المقاسات المتوفرة بالمخزن من 1 إلى 26</p>
+        </div>
+        <button class="btn-close-modal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p style="font-size: 0.88rem; color: var(--text-secondary); margin-bottom: 12px;" id="qspActionHint">
+          اضغط على المقاس المطلوب لإتمام العملية:
+        </p>
+        <div id="qspGrid" class="quick-size-selector-grid">
+          <!-- Populated dynamically via JS -->
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 7. Modal: View & Print Invoice Receipt -->
+  <div id="modalInvoiceReceipt" class="modal-overlay">
+    <div class="modal-box" style="max-width: 520px; background: transparent; box-shadow: none; border: none;">
+      <div class="no-print" style="display: flex; justify-content: flex-end; gap: 8px; margin-bottom: 12px;">
+        <button id="btnPrintReceipt" class="btn btn-primary btn-icon">
+          🖨️ طباعة الفاتورة
+        </button>
+        <button class="btn btn-secondary btn-icon btn-close-modal">
+          ✕ إغلاق
+        </button>
+      </div>
+      <div id="receiptPrintContainer">
+        <!-- Receipt content injected here -->
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toastContainer" class="toast-container"></div>
+
+  <!-- Application Scripts -->
+  <script src="./js/db.js"></script>
+  <script src="./js/pwa.js"></script>
+  <script src="./js/app.js"></script>
+</body>
+</html>
