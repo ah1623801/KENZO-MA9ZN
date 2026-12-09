@@ -175,8 +175,20 @@ class KenzoDB {
         const { data, error } = await Promise.race([fetchPromise, timeoutPromise]);
         
         if (!error && Array.isArray(data) && data.length > 0) {
-          localStorage.setItem('kenzo_local_items', JSON.stringify(data));
-          return data;
+          // Preserve local size_prices if cloud schema hasn't added size_prices column yet
+          let localMap = {};
+          try {
+            const cached = JSON.parse(localStorage.getItem('kenzo_local_items') || '[]');
+            cached.forEach(ci => { if (ci && ci.id) localMap[ci.id] = ci; });
+          } catch (e) {}
+          const merged = data.map(row => {
+            if (row.size_prices === undefined && localMap[row.id] && localMap[row.id].size_prices) {
+              return { ...row, size_prices: localMap[row.id].size_prices };
+            }
+            return row;
+          });
+          localStorage.setItem('kenzo_local_items', JSON.stringify(merged));
+          return merged;
         }
       } catch (e) {
         console.warn('Cloud fetch failed or timed out, using local cache:', e);
@@ -210,10 +222,13 @@ class KenzoDB {
     const isUuid = item.id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(item.id);
     const localId = isUuid ? item.id : this._generateUUID();
 
+    const sizePrices = (item.size_prices && typeof item.size_prices === 'object') ? item.size_prices : {};
+
     const cloudPayload = {
       name: item.name.trim(),
       category: item.category ? item.category.trim() : 'عام',
       sizes: sizes,
+      size_prices: sizePrices,
       quantity: totalQty,
       price: Math.max(0, parseFloat(item.price) || 0)
     };
@@ -223,11 +238,23 @@ class KenzoDB {
 
     if (this.isCloudConnected && this.supabase) {
       try {
-        const { data, error } = await this.supabase
+        let { data, error } = await this.supabase
           .from('kenzo_items')
           .insert([cloudPayload])
           .select()
           .single();
+
+        if (error && String(error.message || '').includes('size_prices')) {
+          const fallbackPayload = { ...cloudPayload };
+          delete fallbackPayload.size_prices;
+          const retry = await this.supabase
+            .from('kenzo_items')
+            .insert([fallbackPayload])
+            .select()
+            .single();
+          data = retry.data ? { ...retry.data, size_prices: sizePrices } : retry.data;
+          error = retry.error;
+        }
         if (error) throw error;
         
         // Also update local storage cache
@@ -247,6 +274,7 @@ class KenzoDB {
       name: item.name.trim(),
       category: item.category ? item.category.trim() : 'عام',
       sizes: sizes,
+      size_prices: sizePrices,
       quantity: totalQty,
       price: Math.max(0, parseFloat(item.price) || 0),
       created_at: new Date().toISOString()
@@ -267,12 +295,25 @@ class KenzoDB {
     if (this.isCloudConnected && this.supabase) {
       try {
         const payload = { ...updates, updated_at: new Date().toISOString() };
-        const { data, error } = await this.supabase
+        let { data, error } = await this.supabase
           .from('kenzo_items')
           .update(payload)
           .eq('id', id)
           .select()
           .single();
+
+        if (error && String(error.message || '').includes('size_prices')) {
+          const fallbackPayload = { ...payload };
+          delete fallbackPayload.size_prices;
+          const retry = await this.supabase
+            .from('kenzo_items')
+            .update(fallbackPayload)
+            .eq('id', id)
+            .select()
+            .single();
+          data = retry.data ? { ...retry.data, size_prices: updates.size_prices } : retry.data;
+          error = retry.error;
+        }
         if (error) throw error;
         
         // Update local cache
@@ -333,16 +374,34 @@ class KenzoDB {
     return await this.updateItem(itemId, { sizes, quantity: newTotal });
   }
 
+  async updateItemSizePrice(itemId, size, newPrice) {
+    const item = await this.getItemById(itemId);
+    if (!item) throw new Error('الصنف غير موجود');
+    const sizePrices = item.size_prices ? { ...item.size_prices } : {};
+    if (newPrice === '' || newPrice === null || newPrice === undefined) {
+      delete sizePrices[size];
+    } else {
+      const parsed = parseFloat(newPrice);
+      if (isNaN(parsed) || parsed < 0) {
+        throw new Error('يرجى إدخال سعر صحيح');
+      }
+      sizePrices[size] = parsed;
+    }
+    return await this.updateItem(itemId, { size_prices: sizePrices });
+  }
+
   async deleteItemSize(itemId, size) {
     const item = await this.getItemById(itemId);
     if (!item) throw new Error('الصنف غير موجود');
     const sizes = item.sizes ? { ...item.sizes } : {};
     delete sizes[size];
+    const sizePrices = item.size_prices ? { ...item.size_prices } : {};
+    delete sizePrices[size];
     const newTotal = Object.values(sizes).reduce((acc, q) => acc + (parseInt(q) || 0), 0);
-    return await this.updateItem(itemId, { sizes, quantity: newTotal });
+    return await this.updateItem(itemId, { sizes, size_prices: sizePrices, quantity: newTotal });
   }
 
-  async addItemSize(itemId, size, initialQty = 0) {
+  async addItemSize(itemId, size, initialQty = 0, initialPrice = null) {
     const item = await this.getItemById(itemId);
     if (!item) throw new Error('الصنف غير موجود');
     const sizeClean = String(size).trim();
@@ -352,8 +411,12 @@ class KenzoDB {
       throw new Error(`المقاس (${sizeClean}) موجود بالفعل لهذا الصنف`);
     }
     sizes[sizeClean] = Math.max(0, parseInt(initialQty) || 0);
+    const sizePrices = item.size_prices ? { ...item.size_prices } : {};
+    if (initialPrice !== null && initialPrice !== '' && !isNaN(parseFloat(initialPrice))) {
+      sizePrices[sizeClean] = Math.max(0, parseFloat(initialPrice));
+    }
     const newTotal = Object.values(sizes).reduce((acc, q) => acc + (parseInt(q) || 0), 0);
-    return await this.updateItem(itemId, { sizes, quantity: newTotal });
+    return await this.updateItem(itemId, { sizes, size_prices: sizePrices, quantity: newTotal });
   }
 
   // --- Transactions (Sale & Purchase) ---
@@ -932,6 +995,7 @@ class KenzoDB {
   }
 
   async getInvoices(limit = 100) {
+    const local = JSON.parse(localStorage.getItem('kenzo_local_invoices') || '[]');
     if (this.isCloudConnected && this.supabase) {
       try {
         const timeoutPromise = new Promise((_, reject) => setTimeout(() => reject(new Error('Cloud timeout')), 2000));
@@ -941,13 +1005,168 @@ class KenzoDB {
           .order('created_at', { ascending: false })
           .limit(limit);
         const { data, error } = await Promise.race([fetchPromise, timeoutPromise]);
-        if (!error && data) return data;
+        if (!error && data) {
+          const localMap = {};
+          local.forEach(li => { if (li && li.invoice_number) localMap[li.invoice_number] = li; });
+          return data.map(row => {
+            const loc = localMap[row.invoice_number];
+            if (row.returned_items === undefined && loc && loc.returned_items) {
+              return {
+                ...row,
+                returned_items: loc.returned_items,
+                return_status: loc.return_status || 'NONE'
+              };
+            }
+            return row;
+          });
+        }
       } catch (e) {
         console.warn('Cloud fetch invoices failed, using local:', e);
       }
     }
-    const local = JSON.parse(localStorage.getItem('kenzo_local_invoices') || '[]');
     return local.slice(0, limit);
+  }
+
+  async returnInvoice(invoiceNumber, returnLines, note = '') {
+    const invoice = await this.getInvoiceById(invoiceNumber);
+    if (!invoice) throw new Error('الفاتورة غير موجودة');
+
+    const validLines = (returnLines || []).filter(l => (parseInt(l.quantity) || 0) > 0);
+    if (validLines.length === 0) {
+      throw new Error('يرجى تحديد كمية واحدة على الأقل للمرتجع');
+    }
+
+    const soldItems = Array.isArray(invoice.items_data) ? invoice.items_data : [];
+    const existingReturns = Array.isArray(invoice.returned_items) ? [...invoice.returned_items] : [];
+    const now = new Date();
+    const todayStr = this._formatDateDay(now);
+    const cleanNote = (note || '').trim() || `مرتجع فاتورة رقم: ${invoice.invoice_number}`;
+
+    // Validate quantities against remaining returnable qty
+    const returnedQtyByKey = {};
+    existingReturns.forEach(r => {
+      const k = `${r.item_id}_${r.size || 'std'}`;
+      returnedQtyByKey[k] = (returnedQtyByKey[k] || 0) + (parseInt(r.quantity) || 0);
+    });
+
+    const soldQtyByKey = {};
+    soldItems.forEach(s => {
+      const k = `${s.item_id}_${s.size || 'std'}`;
+      soldQtyByKey[k] = (soldQtyByKey[k] || 0) + (parseInt(s.quantity) || 0);
+    });
+
+    for (const line of validLines) {
+      const k = `${line.item_id}_${line.size || 'std'}`;
+      const remaining = (soldQtyByKey[k] || 0) - (returnedQtyByKey[k] || 0);
+      if (line.quantity > remaining) {
+        throw new Error(`الكمية المرتجعة لـ "${line.item_name}" تتجاوز المتبقي القابل للإرجاع (${remaining})`);
+      }
+    }
+
+    // 1. Restore stock for each returned item/size and record transaction
+    const localTxs = JSON.parse(localStorage.getItem('kenzo_local_txs') || '[]');
+    const newReturnEntries = [];
+
+    for (const line of validLines) {
+      const retQty = parseInt(line.quantity);
+      const unitPrice = parseFloat(line.unit_price) || 0;
+      const retTotal = retQty * unitPrice;
+
+      const item = await this.getItemById(line.item_id);
+      if (item) {
+        const updatedSizes = item.sizes ? { ...item.sizes } : {};
+        if (line.size) {
+          updatedSizes[line.size] = (parseInt(updatedSizes[line.size]) || 0) + retQty;
+        }
+        const newTotalQty = line.size
+          ? Object.values(updatedSizes).reduce((acc, q) => acc + (parseInt(q) || 0), 0)
+          : (parseInt(item.quantity) || 0) + retQty;
+
+        await this.updateItem(item.id, { sizes: updatedSizes, quantity: newTotalQty });
+      }
+
+      const txEntry = {
+        item_id: line.item_id,
+        item_name: line.item_name,
+        size: line.size || null,
+        type: 'ADJUSTMENT',
+        quantity: retQty,
+        unit_price: unitPrice,
+        total_amount: retTotal,
+        note: cleanNote,
+        date_day: todayStr
+      };
+
+      if (this.isCloudConnected && this.supabase) {
+        try {
+          await this.supabase.from('kenzo_transactions').insert([txEntry]);
+        } catch (err) {
+          console.warn('Cloud return transaction insert warning:', err);
+        }
+      }
+
+      localTxs.unshift({
+        id: 'tx_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5),
+        ...txEntry,
+        created_at: now.toISOString()
+      });
+
+      newReturnEntries.push({
+        item_id: line.item_id,
+        item_name: line.item_name,
+        size: line.size || null,
+        quantity: retQty,
+        unit_price: unitPrice,
+        total_amount: retTotal,
+        note: cleanNote,
+        returned_at: now.toISOString()
+      });
+    }
+
+    localStorage.setItem('kenzo_local_txs', JSON.stringify(localTxs));
+
+    // 2. Compute new return status on invoice
+    const updatedReturns = [...existingReturns, ...newReturnEntries];
+    const totalSoldQty = Object.values(soldQtyByKey).reduce((a, b) => a + b, 0);
+    const totalReturnedQty = updatedReturns.reduce((a, r) => a + (parseInt(r.quantity) || 0), 0);
+    const returnStatus = totalReturnedQty >= totalSoldQty ? 'FULL' : 'PARTIAL';
+
+    // Update local invoices cache
+    const localInvoices = JSON.parse(localStorage.getItem('kenzo_local_invoices') || '[]');
+    const invIdx = localInvoices.findIndex(inv => inv.invoice_number === invoice.invoice_number);
+    if (invIdx !== -1) {
+      localInvoices[invIdx] = {
+        ...localInvoices[invIdx],
+        returned_items: updatedReturns,
+        return_status: returnStatus
+      };
+    } else {
+      localInvoices.unshift({
+        ...invoice,
+        returned_items: updatedReturns,
+        return_status: returnStatus
+      });
+    }
+    localStorage.setItem('kenzo_local_invoices', JSON.stringify(localInvoices));
+
+    // Update cloud invoice if connected and column exists
+    if (this.isCloudConnected && this.supabase && !invoice.is_quick_sale) {
+      try {
+        await this.supabase
+          .from('kenzo_invoices')
+          .update({ returned_items: updatedReturns, return_status: returnStatus })
+          .eq('invoice_number', invoice.invoice_number);
+      } catch (err) {
+        console.warn('Cloud invoice return metadata update skipped:', err);
+      }
+    }
+
+    return {
+      invoice_number: invoice.invoice_number,
+      returned_items: updatedReturns,
+      return_status: returnStatus,
+      refund_amount: newReturnEntries.reduce((s, e) => s + e.total_amount, 0)
+    };
   }
 
   async getInvoicesByDate(targetDateStr) {

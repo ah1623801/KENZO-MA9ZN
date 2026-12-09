@@ -40,7 +40,11 @@
           📲 تثبيت التطبيق
         </button>
 
-        <button id="btnAddItem" class="btn btn-primary">
+        <button id="btnAdminToggle" class="btn-admin-icon" title="دخول كمشرف" aria-label="دخول كمشرف">
+          🔒
+        </button>
+
+        <button id="btnAddItem" class="btn btn-primary" style="display: none;">
           ➕ إضافة صنف جديد
         </button>
       </div>
@@ -369,7 +373,7 @@
             </datalist>
           </div>
           <div class="form-group">
-            <label class="form-label">توزيع كميات المقاسات (من 1 إلى 26) *</label>
+            <label class="form-label">توزيع كميات وأسعار المقاسات (من 1 إلى 26) — السعر اختياري *</label>
             <div id="addItemSizesGrid" class="sizes-editor-grid">
               <!-- Rendered via JS -->
             </div>
@@ -410,7 +414,7 @@
             <input type="text" id="editItemCategory" class="form-control">
           </div>
           <div class="form-group">
-            <label class="form-label">تعديل كمية كل مقاس (من 1 إلى 26)</label>
+            <label class="form-label">تعديل كمية وسعر كل مقاس (من 1 إلى 26)</label>
             <div id="editItemSizesGrid" class="sizes-editor-grid">
               <!-- Rendered via JS -->
             </div>
@@ -598,9 +602,13 @@
             <label class="form-label" style="font-size: 0.76rem;">رقم أو اسم المقاس الجديد</label>
             <input type="text" id="newSizeNameInput" class="form-control" placeholder="مثال: 28 أو 30 أو L" style="padding: 8px 12px; font-size: 0.9rem;" required>
           </div>
-          <div class="add-size-input-wrap" style="max-width: 120px;">
+          <div class="add-size-input-wrap" style="max-width: 110px;">
             <label class="form-label" style="font-size: 0.76rem;">الكمية الأولية</label>
             <input type="number" id="newSizeQtyInput" class="form-control" value="5" min="0" style="padding: 8px 12px; font-size: 0.9rem;" required>
+          </div>
+          <div class="add-size-input-wrap" style="max-width: 120px;">
+            <label class="form-label" style="font-size: 0.76rem;">السعر (اختياري)</label>
+            <input type="number" id="newSizePriceInput" class="form-control" placeholder="الافتراضي" min="0" step="0.5" style="padding: 8px 12px; font-size: 0.9rem;">
           </div>
           <button type="submit" class="btn btn-primary" style="padding: 9px 16px; font-size: 0.88rem;">
             ➕ إضافة المقاس
@@ -669,6 +677,98 @@
       <div id="receiptPrintContainer">
         <!-- Receipt content injected here -->
       </div>
+    </div>
+  </div>
+
+  <!-- 8. Modal: Admin Login / Management -->
+  <div id="modalAdminAuth" class="modal-overlay">
+    <div class="modal-box" style="max-width: 420px;">
+      <div class="modal-header">
+        <h3 class="modal-title" id="adminModalTitle">🔐 دخول المشرف</h3>
+        <button class="btn-close-modal">&times;</button>
+      </div>
+
+      <!-- Locked View: Login Form -->
+      <form id="formAdminLogin">
+        <div class="modal-body">
+          <p style="font-size: 0.88rem; color: var(--text-secondary); margin-bottom: 14px;">
+            أدخل كلمة مرور المشرف لتفعيل صلاحية إضافة الأصناف، تعديل الأسعار، وتعديل المخزون.
+          </p>
+          <div class="form-group">
+            <label class="form-label">كلمة مرور المشرف *</label>
+            <input type="password" id="adminPasswordInput" class="form-control" placeholder="أدخل كلمة المرور..." required autocomplete="current-password">
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary btn-close-modal">إلغاء</button>
+          <button type="submit" class="btn btn-primary">🔓 دخول كمشرف</button>
+        </div>
+      </form>
+
+      <!-- Unlocked View: Admin Controls -->
+      <div id="adminUnlockedPanel" style="display: none;">
+        <div class="modal-body">
+          <div style="background: rgba(16, 185, 129, 0.12); border: 1px solid rgba(16, 185, 129, 0.3); padding: 12px; border-radius: var(--radius-md); margin-bottom: 16px; color: var(--emerald-400); font-weight: 700; text-align: center;">
+            ✅ وضع المشرف مفعّل حالياً
+          </div>
+          <form id="formAdminChangePassword">
+            <div class="form-group">
+              <label class="form-label">تغيير كلمة مرور المشرف (اختياري)</label>
+              <input type="password" id="adminNewPasswordInput" class="form-control" placeholder="أدخل كلمة المرور الجديدة (4 أحرف على الأقل)" minlength="4" required>
+            </div>
+            <button type="submit" class="btn btn-secondary" style="width: 100%; margin-bottom: 12px;">
+              🔑 حفظ كلمة المرور الجديدة
+            </button>
+          </form>
+        </div>
+        <div class="modal-footer" style="justify-content: space-between;">
+          <button type="button" id="btnAdminLogout" class="btn btn-danger">
+            🔒 قفل والخروج من وضع المشرف
+          </button>
+          <button type="button" class="btn btn-secondary btn-close-modal">إغلاق</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 9. Modal: Invoice Return (مرتجع فاتورة) -->
+  <div id="modalInvoiceReturn" class="modal-overlay">
+    <div class="modal-box" style="max-width: 580px;">
+      <div class="modal-header">
+        <div>
+          <h3 class="modal-title">↩️ تسجيل مرتجع فاتورة</h3>
+          <p id="returnInvSubtitle" style="font-size: 0.82rem; color: var(--text-muted); margin-top: 2px;">-</p>
+        </div>
+        <button class="btn-close-modal">&times;</button>
+      </div>
+      <form id="formInvoiceReturn">
+        <div class="modal-body">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+            <span style="font-size: 0.88rem; font-weight: 700; color: var(--text-secondary);">حدد الكمية المرتجعة لكل صنف:</span>
+            <button type="button" id="btnReturnAllItems" class="btn btn-secondary" style="padding: 4px 10px; font-size: 0.78rem;">
+              ↩️ إرجاع كامل الفاتورة
+            </button>
+          </div>
+
+          <div id="returnItemsList" class="return-items-list">
+            <!-- Populated via JS -->
+          </div>
+
+          <div class="form-group" style="margin-top: 14px;">
+            <label class="form-label">سبب / ملاحظة المرتجع</label>
+            <input type="text" id="returnNoteInput" class="form-control" placeholder="مثال: استبدال مقاس أو إرجاع عميل">
+          </div>
+
+          <div style="background: rgba(245, 158, 11, 0.1); border: 1px solid rgba(245, 158, 11, 0.25); padding: 12px; border-radius: var(--radius-md); display: flex; justify-content: space-between; align-items: center;">
+            <span style="font-weight: 700; color: var(--text-secondary);">إجمالي قيمة المرتجع:</span>
+            <strong id="returnTotalRefund" style="font-size: 1.2rem; color: var(--gold-400); font-family: 'Outfit';">0.00 ج.م</strong>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary btn-close-modal">إلغاء</button>
+          <button type="submit" class="btn btn-primary">✅ تأكيد المرتجع وإرجاع للمخزن</button>
+        </div>
+      </form>
     </div>
   </div>
 

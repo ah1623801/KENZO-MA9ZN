@@ -1358,13 +1358,13 @@ body {
 /* Modal Sizes Editor Grid */
 .sizes-editor-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(70px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(82px, 1fr));
   gap: 8px;
   background: rgba(0, 0, 0, 0.3);
   padding: 12px;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-subtle);
-  max-height: 220px;
+  max-height: 260px;
   overflow-y: auto;
 }
 
@@ -1397,6 +1397,123 @@ body {
 .size-input-block input:focus {
   border-color: var(--gold-400);
   outline: none;
+}
+
+.size-input-block input.size-price-input {
+  font-size: 0.76rem;
+  font-weight: 700;
+  padding: 4px 2px;
+  color: var(--gold-400);
+  background: rgba(245, 158, 11, 0.08);
+  border-color: rgba(245, 158, 11, 0.25);
+}
+
+.size-input-block input.size-price-input::placeholder {
+  color: var(--text-muted);
+  font-weight: 500;
+  font-size: 0.68rem;
+}
+
+.size-price-inline-wrap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(245, 158, 11, 0.08);
+  border: 1px solid rgba(245, 158, 11, 0.25);
+  border-radius: 8px;
+  padding: 3px 8px;
+}
+
+.size-price-inline-wrap span {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  font-weight: 700;
+}
+
+.size-price-input-live {
+  width: 72px;
+  text-align: center;
+  background: transparent;
+  border: none;
+  color: var(--gold-400);
+  font-weight: 800;
+  font-size: 0.88rem;
+  font-family: 'Outfit', sans-serif;
+  outline: none;
+}
+
+/* Header Admin Icon Button */
+.btn-admin-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 42px;
+  height: 42px;
+  padding: 0 12px;
+  border-radius: var(--radius-md);
+  background: rgba(15, 23, 42, 0.8);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  font-size: 1.1rem;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+  gap: 6px;
+}
+
+.btn-admin-icon:hover {
+  border-color: var(--gold-400);
+  color: var(--gold-400);
+  transform: translateY(-1px);
+}
+
+.btn-admin-icon.unlocked {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(16, 185, 129, 0.4);
+  color: var(--emerald-400);
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+/* Invoice Return Modal */
+.return-items-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 4px;
+}
+
+.return-line-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+
+.return-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: var(--radius-full);
+  font-size: 0.72rem;
+  font-weight: 700;
+  margin-right: 6px;
+}
+
+.return-badge.full {
+  background: rgba(239, 68, 68, 0.15);
+  color: var(--rose-400);
+  border: 1px solid rgba(239, 68, 68, 0.3);
+}
+
+.return-badge.partial {
+  background: rgba(245, 158, 11, 0.15);
+  color: var(--gold-400);
+  border: 1px solid rgba(245, 158, 11, 0.3);
 }
 
 /* Size Selector Quick Dialog Chips */

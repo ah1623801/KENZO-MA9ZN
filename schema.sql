@@ -9,12 +9,16 @@ CREATE TABLE IF NOT EXISTS kenzo_items (
     name TEXT NOT NULL UNIQUE,
     category TEXT DEFAULT 'عام',
     sizes JSONB NOT NULL DEFAULT '{"1":0,"2":0,"4":0,"6":0,"8":0,"10":0,"12":0,"14":0,"16":0,"18":0,"20":0,"22":0,"24":0,"26":0}'::jsonb,
+    size_prices JSONB NOT NULL DEFAULT '{}'::jsonb,
     quantity INTEGER NOT NULL DEFAULT 0 CHECK (quantity >= 0),
     price NUMERIC(10, 2) NOT NULL DEFAULT 0.00 CHECK (price >= 0),
     cost_price NUMERIC(10, 2) DEFAULT 0.00,
     created_at TIMESTAMPTZ DEFAULT NOW(),
     updated_at TIMESTAMPTZ DEFAULT NOW()
 );
+
+-- Ensure size_prices column exists on existing deployments
+ALTER TABLE kenzo_items ADD COLUMN IF NOT EXISTS size_prices JSONB NOT NULL DEFAULT '{}'::jsonb;
 
 -- 2. Create Transactions Ledger Table (Immutable Double-Entry Ledger)
 CREATE TABLE IF NOT EXISTS kenzo_transactions (
@@ -246,10 +250,16 @@ CREATE TABLE IF NOT EXISTS kenzo_invoices (
     subtotal NUMERIC(10, 2) NOT NULL DEFAULT 0.00,
     discount NUMERIC(10, 2) NOT NULL DEFAULT 0.00,
     total_amount NUMERIC(10, 2) NOT NULL DEFAULT 0.00,
+    returned_items JSONB NOT NULL DEFAULT '[]'::jsonb,
+    return_status TEXT NOT NULL DEFAULT 'NONE',
     notes TEXT,
     date_day DATE NOT NULL DEFAULT CURRENT_DATE,
     created_at TIMESTAMPTZ DEFAULT NOW()
 );
+
+-- Ensure return columns and update policy exist on existing deployments
+ALTER TABLE kenzo_invoices ADD COLUMN IF NOT EXISTS returned_items JSONB NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE kenzo_invoices ADD COLUMN IF NOT EXISTS return_status TEXT NOT NULL DEFAULT 'NONE';
 
 CREATE INDEX IF NOT EXISTS idx_kenzo_inv_date ON kenzo_invoices(date_day);
 CREATE INDEX IF NOT EXISTS idx_kenzo_inv_num ON kenzo_invoices(invoice_number);
@@ -257,6 +267,7 @@ CREATE INDEX IF NOT EXISTS idx_kenzo_inv_num ON kenzo_invoices(invoice_number);
 ALTER TABLE kenzo_invoices ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "Allow public read access to kenzo_invoices" ON kenzo_invoices FOR SELECT USING (true);
 CREATE POLICY "Allow public insert to kenzo_invoices" ON kenzo_invoices FOR INSERT WITH CHECK (true);
+CREATE POLICY "Allow public update to kenzo_invoices" ON kenzo_invoices FOR UPDATE USING (true) WITH CHECK (true);
 
 -- Atomic RPC Function: Create Multi-item Invoice and deduct inventory
 CREATE OR REPLACE FUNCTION create_invoice(

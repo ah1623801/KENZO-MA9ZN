@@ -94,8 +94,29 @@ document.addEventListener('DOMContentLoaded', async () => {
     formAddNewSize: document.getElementById('formAddNewSize'),
     newSizeNameInput: document.getElementById('newSizeNameInput'),
     newSizeQtyInput: document.getElementById('newSizeQtyInput'),
+    newSizePriceInput: document.getElementById('newSizePriceInput'),
     btnDetQuickSell: document.getElementById('btnDetQuickSell'),
     btnDetRestock: document.getElementById('btnDetRestock'),
+
+    // Admin Auth Elements
+    btnAdminToggle: document.getElementById('btnAdminToggle'),
+    modalAdminAuth: document.getElementById('modalAdminAuth'),
+    adminModalTitle: document.getElementById('adminModalTitle'),
+    formAdminLogin: document.getElementById('formAdminLogin'),
+    adminPasswordInput: document.getElementById('adminPasswordInput'),
+    adminUnlockedPanel: document.getElementById('adminUnlockedPanel'),
+    formAdminChangePassword: document.getElementById('formAdminChangePassword'),
+    adminNewPasswordInput: document.getElementById('adminNewPasswordInput'),
+    btnAdminLogout: document.getElementById('btnAdminLogout'),
+
+    // Invoice Return Elements
+    modalInvoiceReturn: document.getElementById('modalInvoiceReturn'),
+    returnInvSubtitle: document.getElementById('returnInvSubtitle'),
+    returnItemsList: document.getElementById('returnItemsList'),
+    returnNoteInput: document.getElementById('returnNoteInput'),
+    returnTotalRefund: document.getElementById('returnTotalRefund'),
+    btnReturnAllItems: document.getElementById('btnReturnAllItems'),
+    formInvoiceReturn: document.getElementById('formInvoiceReturn'),
 
     // Toast Container
     toastContainer: document.getElementById('toastContainer')
@@ -106,13 +127,43 @@ document.addEventListener('DOMContentLoaded', async () => {
   let currentCategory = 'all';
   let activeItemForAction = null;
   let activeDetailItem = null;
+  let activeInvoiceForReturn = null;
   let cart = [];
   let currentReportMode = 'invoices';
+  let isAdminMode = sessionStorage.getItem('kenzo_admin_unlocked') === '1';
+
+  function getAdminPassword() {
+    return localStorage.getItem('kenzo_admin_password') || 'kenzo2026';
+  }
+
+  function requireAdmin() {
+    if (isAdminMode) return true;
+    showToast('🔒 هذه الصلاحية للمشرف فقط — اضغط على أيقونة القفل بالأعلى للدخول كمشرف', 'error');
+    return false;
+  }
+
+  function updateAdminUI() {
+    if (el.btnAdminToggle) {
+      if (isAdminMode) {
+        el.btnAdminToggle.classList.add('unlocked');
+        el.btnAdminToggle.innerHTML = '🔓 <span>مشرف</span>';
+        el.btnAdminToggle.title = 'وضع المشرف مفعّل — اضغط لإدارة الصلاحية أو الخروج';
+      } else {
+        el.btnAdminToggle.classList.remove('unlocked');
+        el.btnAdminToggle.innerHTML = '🔒';
+        el.btnAdminToggle.title = 'دخول كمشرف';
+      }
+    }
+    if (el.btnAddItem) {
+      el.btnAddItem.style.display = isAdminMode ? 'inline-flex' : 'none';
+    }
+  }
 
   async function initApp() {
     setupTabs();
     setupModals();
     setupEventListeners();
+    updateAdminUI();
     updateCloudStatusUI();
 
     // Set default date for report to Today
@@ -138,6 +189,39 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   }
 
+  // --- Per-Size Price Helpers ---
+  function getItemSizePrice(item, size = null) {
+    if (!item) return 0;
+    if (size && item.size_prices && item.size_prices[size] !== undefined && item.size_prices[size] !== null && item.size_prices[size] !== '') {
+      const sp = parseFloat(item.size_prices[size]);
+      if (!isNaN(sp) && sp >= 0) return sp;
+    }
+    return parseFloat(item.price) || 0;
+  }
+
+  function getItemTotalValue(item) {
+    if (!item) return 0;
+    if (item.sizes && typeof item.sizes === 'object' && Object.keys(item.sizes).length > 0) {
+      return Object.entries(item.sizes).reduce((sum, [sz, qty]) => {
+        return sum + ((parseInt(qty) || 0) * getItemSizePrice(item, sz));
+      }, 0);
+    }
+    return (parseInt(item.quantity) || 0) * (parseFloat(item.price) || 0);
+  }
+
+  function getItemPriceRangeText(item) {
+    const basePrice = parseFloat(item.price) || 0;
+    const sizePrices = item.size_prices && typeof item.size_prices === 'object' ? item.size_prices : {};
+    const prices = Object.keys(item.sizes || {}).map(sz => getItemSizePrice(item, sz));
+    if (prices.length === 0) return formatNumber(basePrice);
+    const minP = Math.min(...prices);
+    const maxP = Math.max(...prices);
+    if (minP !== maxP) {
+      return `${formatNumber(minP)} - ${formatNumber(maxP)}`;
+    }
+    return formatNumber(prices[0]);
+  }
+
   // --- Dashboard Metrics ---
   async function updateDashboardMetrics() {
     const todayStr = window.kenzoDB.getTodayString();
@@ -148,9 +232,8 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     currentItems.forEach(item => {
       const q = parseInt(item.quantity) || 0;
-      const p = parseFloat(item.price) || 0;
       totalStockPieces += q;
-      totalStockValue += q * p;
+      totalStockValue += getItemTotalValue(item);
     });
 
     if (el.metricTodaySales) el.metricTodaySales.textContent = formatCurrency(todaySummary.total_revenue || 0);
@@ -209,7 +292,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             </div>
             <div class="stat-item">
               <span class="stat-label">سعر البيع</span>
-              <span class="stat-value" style="color: var(--gold-400);">${formatNumber(item.price)} <small style="font-size: 0.75rem; color: var(--text-muted);">ج.م</small></span>
+              <span class="stat-value" style="color: var(--gold-400);">${getItemPriceRangeText(item)} <small style="font-size: 0.75rem; color: var(--text-muted);">ج.م</small></span>
             </div>
           </div>
 
@@ -240,6 +323,7 @@ document.addEventListener('DOMContentLoaded', async () => {
               </button>
             </div>
 
+            ${isAdminMode ? `
             <div class="card-secondary-actions">
               <button class="btn-card-tool restock btn-open-restock" data-id="${item.id}">
                 ➕ توريد / شراء
@@ -251,6 +335,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 🗑️ حذف
               </button>
             </div>
+            ` : ''}
           </div>
         </div>
       `;
@@ -289,6 +374,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (el.detItemName) el.detItemName.textContent = item.name;
     if (el.detItemCategory) el.detItemCategory.textContent = item.category || 'عام';
     if (el.detItemPrice) el.detItemPrice.textContent = formatCurrency(item.price);
+    if (el.formAddNewSize) el.formAddNewSize.style.display = isAdminMode ? 'flex' : 'none';
+    if (el.btnDetRestock) el.btnDetRestock.style.display = isAdminMode ? 'inline-flex' : 'none';
     
     updateDetailsModalMetrics(item);
     renderDetailsSizesList(item);
@@ -298,7 +385,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   function updateDetailsModalMetrics(item) {
     const totalQty = item.sizes ? Object.values(item.sizes).reduce((a, b) => a + (parseInt(b) || 0), 0) : item.quantity;
-    const totalVal = totalQty * (parseFloat(item.price) || 0);
+    const totalVal = getItemTotalValue(item);
     const countSizes = item.sizes ? Object.keys(item.sizes).length : 0;
 
     if (el.detItemTotalQty) el.detItemTotalQty.textContent = totalQty + ' قطعة';
@@ -330,6 +417,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     el.detSizesList.innerHTML = sizeKeys.map(sz => {
       const count = parseInt(sizes[sz]) || 0;
       const isOk = count > 0;
+      const customPrice = (item.size_prices && item.size_prices[sz] !== undefined && item.size_prices[sz] !== null) ? item.size_prices[sz] : '';
       return `
         <div class="size-mgmt-row" data-size="${sz}">
           <div class="size-info-side">
@@ -340,6 +428,13 @@ document.addEventListener('DOMContentLoaded', async () => {
           </div>
 
           <div class="size-controls-side">
+            <div class="size-price-inline-wrap" title="سعر هذا المقاس (اتركه فارغاً لاستخدام السعر الافتراضي)">
+              <span>السعر:</span>
+              <input type="number" min="0" step="0.5" value="${customPrice}" placeholder="${item.price}" class="size-price-input-live inp-live-size-price" data-size="${sz}" ${isAdminMode ? '' : 'disabled'}>
+              <span>ج.م</span>
+            </div>
+
+            ${isAdminMode ? `
             <div class="size-stepper-ctrl">
               <button type="button" class="btn-stepper btn-size-dec" data-size="${sz}" title="إنقاص قطعة">-</button>
               <input type="number" min="0" value="${count}" class="size-qty-input-live inp-live-size" data-size="${sz}">
@@ -349,6 +444,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             <button type="button" class="btn-delete-size btn-delete-size-action" data-size="${sz}" title="حذف هذا المقاس">
               🗑️ حذف المقاس
             </button>
+            ` : ''}
           </div>
         </div>
       `;
@@ -380,6 +476,13 @@ document.addEventListener('DOMContentLoaded', async () => {
       });
     });
 
+    el.detSizesList.querySelectorAll('.inp-live-size-price').forEach(inp => {
+      inp.addEventListener('change', async () => {
+        const sz = inp.dataset.size;
+        await handleSizePriceChange(item.id, sz, inp.value.trim());
+      });
+    });
+
     el.detSizesList.querySelectorAll('.btn-delete-size-action').forEach(btn => {
       btn.addEventListener('click', async () => {
         const sz = btn.dataset.size;
@@ -401,6 +504,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   async function handleSizeQtyChange(itemId, size, newQty) {
+    if (!requireAdmin()) return;
     try {
       await window.kenzoDB.updateItemSizeQty(itemId, size, newQty);
       const updatedItem = await window.kenzoDB.getItemById(itemId);
@@ -408,6 +512,21 @@ document.addEventListener('DOMContentLoaded', async () => {
       updateDetailsModalMetrics(updatedItem);
       renderDetailsSizesList(updatedItem);
       await reloadAllDataSilently();
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
+
+  async function handleSizePriceChange(itemId, size, newPrice) {
+    if (!requireAdmin()) return;
+    try {
+      await window.kenzoDB.updateItemSizePrice(itemId, size, newPrice);
+      const updatedItem = await window.kenzoDB.getItemById(itemId);
+      activeDetailItem = updatedItem;
+      updateDetailsModalMetrics(updatedItem);
+      renderDetailsSizesList(updatedItem);
+      await reloadAllDataSilently();
+      showToast(`💰 تم تحديث سعر مقاس (${size})`, 'success');
     } catch (err) {
       showToast(err.message, 'error');
     }
@@ -424,10 +543,12 @@ document.addEventListener('DOMContentLoaded', async () => {
   if (el.formAddNewSize) {
     el.formAddNewSize.addEventListener('submit', async (e) => {
       e.preventDefault();
+      if (!requireAdmin()) return;
       if (!activeDetailItem) return;
 
       const sizeName = el.newSizeNameInput.value.trim();
       const initialQty = parseInt(el.newSizeQtyInput.value) || 0;
+      const initialPrice = el.newSizePriceInput ? el.newSizePriceInput.value.trim() : '';
 
       if (!sizeName) {
         showToast('يرجى كتابة رقم أو اسم المقاس', 'error');
@@ -435,10 +556,11 @@ document.addEventListener('DOMContentLoaded', async () => {
       }
 
       try {
-        await window.kenzoDB.addItemSize(activeDetailItem.id, sizeName, initialQty);
+        await window.kenzoDB.addItemSize(activeDetailItem.id, sizeName, initialQty, initialPrice === '' ? null : initialPrice);
         showToast(`✅ تم إضافة مقاس (${sizeName}) برصيد ${initialQty} قطعة بنجاح`, 'success');
         el.newSizeNameInput.value = '';
         el.newSizeQtyInput.value = '5';
+        if (el.newSizePriceInput) el.newSizePriceInput.value = '';
         const updatedItem = await window.kenzoDB.getItemById(activeDetailItem.id);
         activeDetailItem = updatedItem;
         updateDetailsModalMetrics(updatedItem);
@@ -483,10 +605,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     el.qspGrid.innerHTML = window.KENZO_STANDARD_SIZES.map(sz => {
       const stock = (item.sizes && item.sizes[sz] !== undefined) ? parseInt(item.sizes[sz]) : 0;
       const canSell = stock >= qty;
+      const szPrice = getItemSizePrice(item, sz);
       return `
         <button type="button" class="btn-select-size-chip ${canSell ? '' : 'disabled'}" data-size="${sz}">
           <span style="font-size: 0.75rem; color: var(--text-muted); font-weight: 700;">مقاس</span>
           <span style="font-size: 1.15rem; font-weight: 900; color: #fff; font-family: 'Outfit';">${sz}</span>
+          <span style="font-size: 0.7rem; color: var(--gold-400); font-weight: 700;">${formatNumber(szPrice)} ج.م</span>
           <span style="font-size: 0.72rem; color: ${canSell ? 'var(--emerald-400)' : 'var(--rose-400)'}; font-weight: 700;">
             ${stock > 0 ? stock + ' متاح' : 'نفذ'}
           </span>
@@ -511,7 +635,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (!item) return;
 
     try {
-      const res = await window.kenzoDB.recordSale(itemId, qty, item.price, `بيع سريع (${qty} قطعة)`, size);
+      const unitPrice = getItemSizePrice(item, size);
+      const res = await window.kenzoDB.recordSale(itemId, qty, unitPrice, `بيع سريع (${qty} قطعة)`, size);
       const sizeNote = size ? ` [مقاس ${size}]` : '';
       showToast(`✅ تم بيع ${qty} قطعة من "${item.name}"${sizeNote} بإجمالي ${formatCurrency(res.total_amount)}`, 'success');
       await reloadAllData();
@@ -528,7 +653,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     document.getElementById('qsItemName').textContent = item.name;
     document.getElementById('qsCurrentStock').textContent = item.quantity;
     document.getElementById('qsQuantity').value = '1';
-    document.getElementById('qsPrice').value = item.price;
+    const qsPriceEl = document.getElementById('qsPrice');
+    qsPriceEl.value = item.price;
+    qsPriceEl.readOnly = !isAdminMode;
+    qsPriceEl.style.opacity = isAdminMode ? '1' : '0.75';
 
     // Populate Size Select
     if (el.qsSize) {
@@ -543,6 +671,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (firstAvailable) {
         el.qsSize.value = firstAvailable;
         document.getElementById('qsQuantity').max = sizes[firstAvailable] || 1;
+        document.getElementById('qsPrice').value = getItemSizePrice(item, firstAvailable);
       }
 
       el.qsSize.onchange = () => {
@@ -550,6 +679,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         const currentSizeStock = sizes[pickedSize] || 0;
         document.getElementById('qsCurrentStock').textContent = `${currentSizeStock} (مقاس ${pickedSize})`;
         document.getElementById('qsQuantity').max = currentSizeStock;
+        document.getElementById('qsPrice').value = getItemSizePrice(item, pickedSize);
+        updateQuickSellTotal();
       };
     }
 
@@ -572,7 +703,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     const size = el.qsSize ? el.qsSize.value : null;
     const qty = parseInt(document.getElementById('qsQuantity').value);
-    const price = parseFloat(document.getElementById('qsPrice').value);
+    const price = isAdminMode ? parseFloat(document.getElementById('qsPrice').value) : getItemSizePrice(activeItemForAction, size);
     const note = document.getElementById('qsNote').value.trim() || 'بيع مخصص';
 
     try {
@@ -588,6 +719,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // --- Restock / Purchase Handlers ---
   function openRestockModal(itemId) {
+    if (!requireAdmin()) return;
     const item = currentItems.find(i => String(i.id) === String(itemId));
     if (!item) return;
     activeItemForAction = item;
@@ -608,6 +740,10 @@ document.addEventListener('DOMContentLoaded', async () => {
           return `<option value="${sz}">مقاس ${sz} (الرصيد الحالي: ${currentCount} قطعة)</option>`;
         }).join('')}
       `;
+      el.restockSize.onchange = () => {
+        const pickedSize = el.restockSize.value;
+        document.getElementById('restockPrice').value = pickedSize === 'ALL' ? item.price : getItemSizePrice(item, pickedSize);
+      };
     }
 
     openModal(el.modalRestock);
@@ -615,6 +751,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   el.formRestock.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (!requireAdmin()) return;
     if (!activeItemForAction) return;
 
     const sizeVal = el.restockSize ? el.restockSize.value : 'ALL';
@@ -635,14 +772,16 @@ document.addEventListener('DOMContentLoaded', async () => {
   });
 
   // --- Sizes Grid Inputs Generator (1 to 26) ---
-  function renderSizesEditor(container, existingSizes = {}, onTotalChange = null) {
+  function renderSizesEditor(container, existingSizes = {}, existingSizePrices = {}, onTotalChange = null) {
     if (!container) return;
     container.innerHTML = window.KENZO_STANDARD_SIZES.map(sz => {
       const val = existingSizes[sz] !== undefined ? existingSizes[sz] : 2;
+      const priceVal = (existingSizePrices && existingSizePrices[sz] !== undefined && existingSizePrices[sz] !== null) ? existingSizePrices[sz] : '';
       return `
         <div class="size-input-block">
           <label>مـ${sz}</label>
-          <input type="number" min="0" step="1" value="${val}" data-size="${sz}" class="size-count-input">
+          <input type="number" min="0" step="1" value="${val}" data-size="${sz}" class="size-count-input" title="كمية مقاس ${sz}">
+          <input type="number" min="0" step="0.5" value="${priceVal}" placeholder="السعر" data-size="${sz}" class="size-price-input" title="سعر مقاس ${sz} (اختياري)">
         </div>
       `;
     }).join('');
@@ -673,10 +812,26 @@ document.addEventListener('DOMContentLoaded', async () => {
     return sizes;
   }
 
+  function getSizePricesFromEditor(container) {
+    const sizePrices = {};
+    if (!container) return sizePrices;
+    container.querySelectorAll('.size-price-input').forEach(inp => {
+      const raw = inp.value.trim();
+      if (raw !== '') {
+        const parsed = parseFloat(raw);
+        if (!isNaN(parsed) && parsed >= 0) {
+          sizePrices[inp.dataset.size] = parsed;
+        }
+      }
+    });
+    return sizePrices;
+  }
+
   // --- Add Item Modal ---
   el.btnAddItem.addEventListener('click', () => {
+    if (!requireAdmin()) return;
     el.formAddItem.reset();
-    renderSizesEditor(el.addItemSizesGrid, {}, (total) => {
+    renderSizesEditor(el.addItemSizesGrid, {}, {}, (total) => {
       document.getElementById('addItemQuantity').value = total;
     });
     openModal(el.modalAddItem);
@@ -684,13 +839,15 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   el.formAddItem.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (!requireAdmin()) return;
     const name = document.getElementById('addItemName').value.trim();
     const category = document.getElementById('addItemCategory').value.trim() || 'عام';
     const price = parseFloat(document.getElementById('addItemPrice').value) || 0;
     const sizes = getSizesFromEditor(el.addItemSizesGrid);
+    const size_prices = getSizePricesFromEditor(el.addItemSizesGrid);
 
     try {
-      await window.kenzoDB.addItem({ name, category, sizes, price });
+      await window.kenzoDB.addItem({ name, category, sizes, size_prices, price });
       closeModal(el.modalAddItem);
       showToast(`✅ تمت إضافة الصنف "${name}" وتوزيع مقاساته من 1 إلى 26 بنجاح`, 'success');
       await reloadAllData();
@@ -701,6 +858,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // --- Edit Item Modal ---
   function openEditModal(itemId) {
+    if (!requireAdmin()) return;
     const item = currentItems.find(i => String(i.id) === String(itemId));
     if (!item) return;
     activeItemForAction = item;
@@ -710,7 +868,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     document.getElementById('editItemCategory').value = item.category || 'عام';
     document.getElementById('editItemPrice').value = item.price;
 
-    renderSizesEditor(el.editItemSizesGrid, item.sizes || {}, (total) => {
+    renderSizesEditor(el.editItemSizesGrid, item.sizes || {}, item.size_prices || {}, (total) => {
       document.getElementById('editItemQuantity').value = total;
     });
 
@@ -719,18 +877,21 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   el.formEditItem.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (!requireAdmin()) return;
     if (!activeItemForAction) return;
 
     const name = document.getElementById('editItemName').value.trim();
     const category = document.getElementById('editItemCategory').value.trim();
     const price = parseFloat(document.getElementById('editItemPrice').value);
     const sizes = getSizesFromEditor(el.editItemSizesGrid);
+    const size_prices = getSizePricesFromEditor(el.editItemSizesGrid);
 
     try {
       await window.kenzoDB.updateItem(activeItemForAction.id, {
         name,
         category,
         sizes,
+        size_prices,
         price
       });
       closeModal(el.modalEditItem);
@@ -743,6 +904,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // --- Delete Item Handler ---
   async function handleDeleteItem(itemId) {
+    if (!requireAdmin()) return;
     const item = currentItems.find(i => String(i.id) === String(itemId));
     if (!item) return;
 
@@ -1199,7 +1361,7 @@ document.addEventListener('DOMContentLoaded', async () => {
           </div>
           <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 10px;">
             <span style="font-weight: 800; color: var(--gold-400); font-family: 'Outfit';">
-              ${formatCurrency(item.price)}
+              ${getItemPriceRangeText(item)} ج.م
             </span>
             <span style="font-size: 0.78rem; font-weight: 600; color: ${isOut ? 'var(--rose-400)' : 'var(--emerald-400)'};">
               ${isOut ? 'نفذ' : item.quantity + ' متاح'}
@@ -1232,10 +1394,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     el.qspGrid.innerHTML = window.KENZO_STANDARD_SIZES.map(sz => {
       const stock = (item.sizes && item.sizes[sz] !== undefined) ? parseInt(item.sizes[sz]) : 0;
       const canPick = stock > 0;
+      const szPrice = getItemSizePrice(item, sz);
       return `
         <button type="button" class="btn-select-size-chip ${canPick ? '' : 'disabled'}" data-size="${sz}">
           <span style="font-size: 0.75rem; color: var(--text-muted); font-weight: 700;">مقاس</span>
           <span style="font-size: 1.15rem; font-weight: 900; color: #fff; font-family: 'Outfit';">${sz}</span>
+          <span style="font-size: 0.7rem; color: var(--gold-400); font-weight: 700;">${formatNumber(szPrice)} ج.م</span>
           <span style="font-size: 0.72rem; color: ${canPick ? 'var(--emerald-400)' : 'var(--rose-400)'}; font-weight: 700;">
             ${stock > 0 ? stock + ' متاح' : 'نفذ'}
           </span>
@@ -1273,7 +1437,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         item_name: displayName,
         base_name: item.name,
         size: size,
-        unit_price: parseFloat(item.price),
+        unit_price: getItemSizePrice(item, size),
         quantity: 1,
         max_stock: sizeStock
       });
@@ -1443,11 +1607,15 @@ document.addEventListener('DOMContentLoaded', async () => {
         const dateStr = inv.date_day || d.toLocaleDateString('ar-EG');
         const itemsArr = Array.isArray(inv.items_data) ? inv.items_data : [];
         const itemsCount = itemsArr.reduce((acc, curr) => acc + (parseInt(curr.quantity) || 1), 0);
+        const retStatus = inv.return_status || 'NONE';
+        const retBadge = retStatus === 'FULL'
+          ? '<span class="return-badge full">مرتجع كلي</span>'
+          : (retStatus === 'PARTIAL' ? '<span class="return-badge partial">مرتجع جزئي</span>' : '');
 
         return `
           <tr>
             <td style="font-weight: 800; color: var(--gold-400); font-family: 'Outfit';">
-              ${escapeHtml(inv.invoice_number)}
+              ${escapeHtml(inv.invoice_number)} ${retBadge}
             </td>
             <td>
               <div>${dateStr}</div>
@@ -1459,10 +1627,15 @@ document.addEventListener('DOMContentLoaded', async () => {
             <td style="font-weight: 800; color: var(--emerald-400);">
               ${formatCurrency(inv.total_amount)}
             </td>
-            <td>
+            <td style="display: flex; gap: 6px; flex-wrap: wrap;">
               <button class="btn btn-secondary btn-icon btn-view-invoice" data-num="${inv.invoice_number}" style="padding: 4px 10px; font-size: 0.8rem;">
                 🖨️ عرض وطباعة
               </button>
+              ${retStatus !== 'FULL' ? `
+              <button class="btn btn-secondary btn-icon btn-return-invoice" data-num="${inv.invoice_number}" style="padding: 4px 10px; font-size: 0.8rem; color: var(--rose-400); border-color: rgba(239, 68, 68, 0.35);">
+                ↩️ مرتجع
+              </button>
+              ` : ''}
             </td>
           </tr>
         `;
@@ -1472,6 +1645,13 @@ document.addEventListener('DOMContentLoaded', async () => {
         btn.addEventListener('click', async () => {
           const inv = await window.kenzoDB.getInvoiceById(btn.dataset.num);
           if (inv) openInvoiceReceipt(inv);
+        });
+      });
+
+      el.invoicesArchiveTableBody.querySelectorAll('.btn-return-invoice').forEach(btn => {
+        btn.addEventListener('click', async () => {
+          const inv = await window.kenzoDB.getInvoiceById(btn.dataset.num);
+          if (inv) openInvoiceReturnModal(inv);
         });
       });
     } catch (err) {
@@ -1623,6 +1803,190 @@ document.addEventListener('DOMContentLoaded', async () => {
         document.querySelectorAll('.modal-overlay.active').forEach(m => closeModal(m));
       }
     });
+
+    // Admin Toggle Icon
+    if (el.btnAdminToggle) {
+      el.btnAdminToggle.addEventListener('click', () => {
+        if (isAdminMode) {
+          if (el.adminModalTitle) el.adminModalTitle.textContent = '🔓 إدارة وضع المشرف';
+          if (el.formAdminLogin) el.formAdminLogin.style.display = 'none';
+          if (el.adminUnlockedPanel) el.adminUnlockedPanel.style.display = 'block';
+        } else {
+          if (el.adminModalTitle) el.adminModalTitle.textContent = '🔐 دخول المشرف';
+          if (el.formAdminLogin) {
+            el.formAdminLogin.reset();
+            el.formAdminLogin.style.display = 'block';
+          }
+          if (el.adminUnlockedPanel) el.adminUnlockedPanel.style.display = 'none';
+        }
+        openModal(el.modalAdminAuth);
+        if (!isAdminMode && el.adminPasswordInput) {
+          setTimeout(() => el.adminPasswordInput.focus(), 80);
+        }
+      });
+    }
+
+    if (el.formAdminLogin) {
+      el.formAdminLogin.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const entered = el.adminPasswordInput ? el.adminPasswordInput.value : '';
+        if (entered === getAdminPassword()) {
+          isAdminMode = true;
+          sessionStorage.setItem('kenzo_admin_unlocked', '1');
+          updateAdminUI();
+          renderInventory();
+          closeModal(el.modalAdminAuth);
+          showToast('🔓 تم تفعيل وضع المشرف بنجاح', 'success');
+        } else {
+          showToast('❌ كلمة المرور غير صحيحة', 'error');
+        }
+      });
+    }
+
+    if (el.formAdminChangePassword) {
+      el.formAdminChangePassword.addEventListener('submit', (e) => {
+        e.preventDefault();
+        if (!requireAdmin()) return;
+        const nextPass = el.adminNewPasswordInput ? el.adminNewPasswordInput.value.trim() : '';
+        if (nextPass.length < 4) {
+          showToast('كلمة المرور يجب أن لا تقل عن 4 أحرف', 'error');
+          return;
+        }
+        localStorage.setItem('kenzo_admin_password', nextPass);
+        el.formAdminChangePassword.reset();
+        showToast('🔑 تم تحديث كلمة مرور المشرف بنجاح', 'success');
+      });
+    }
+
+    if (el.btnAdminLogout) {
+      el.btnAdminLogout.addEventListener('click', () => {
+        isAdminMode = false;
+        sessionStorage.removeItem('kenzo_admin_unlocked');
+        updateAdminUI();
+        renderInventory();
+        closeModal(el.modalAdminAuth);
+        showToast('🔒 تم الخروج من وضع المشرف', 'info');
+      });
+    }
+
+    if (el.btnReturnAllItems) {
+      el.btnReturnAllItems.addEventListener('click', () => {
+        if (!el.returnItemsList) return;
+        el.returnItemsList.querySelectorAll('.inp-return-qty').forEach(inp => {
+          inp.value = inp.max || 0;
+        });
+        updateReturnRefundTotal();
+      });
+    }
+
+    if (el.formInvoiceReturn) {
+      el.formInvoiceReturn.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (!activeInvoiceForReturn || !el.returnItemsList) return;
+
+        const returnLines = [];
+        el.returnItemsList.querySelectorAll('.inp-return-qty').forEach(inp => {
+          const qty = Math.max(0, parseInt(inp.value) || 0);
+          if (qty > 0) {
+            returnLines.push({
+              item_id: inp.dataset.itemId,
+              item_name: inp.dataset.itemName,
+              size: inp.dataset.size || null,
+              unit_price: parseFloat(inp.dataset.unitPrice) || 0,
+              quantity: qty
+            });
+          }
+        });
+
+        const note = el.returnNoteInput ? el.returnNoteInput.value.trim() : '';
+        try {
+          const res = await window.kenzoDB.returnInvoice(activeInvoiceForReturn.invoice_number, returnLines, note);
+          closeModal(el.modalInvoiceReturn);
+          showToast(`↩️ تم تسجيل مرتجع الفاتورة ${res.invoice_number} بقيمة ${formatCurrency(res.refund_amount)} وإرجاع القطع للمخزن`, 'success');
+          await reloadAllData();
+        } catch (err) {
+          showToast(err.message, 'error');
+        }
+      });
+    }
+  }
+
+  // --- Invoice Return Modal Helpers ---
+  function openInvoiceReturnModal(invoice) {
+    if (!el.modalInvoiceReturn || !el.returnItemsList) return;
+    activeInvoiceForReturn = invoice;
+
+    if (el.returnInvSubtitle) {
+      el.returnInvSubtitle.textContent = `فاتورة: ${invoice.invoice_number} — العميل: ${invoice.customer_name || 'عميل نقدي'}`;
+    }
+    if (el.returnNoteInput) {
+      el.returnNoteInput.value = `مرتجع فاتورة رقم: ${invoice.invoice_number}`;
+    }
+
+    const soldItems = Array.isArray(invoice.items_data) ? invoice.items_data : [];
+    const existingReturns = Array.isArray(invoice.returned_items) ? invoice.returned_items : [];
+    const returnedByKey = {};
+    existingReturns.forEach(r => {
+      const k = `${r.item_id}_${r.size || 'std'}`;
+      returnedByKey[k] = (returnedByKey[k] || 0) + (parseInt(r.quantity) || 0);
+    });
+
+    el.returnItemsList.innerHTML = soldItems.map(line => {
+      const key = `${line.item_id}_${line.size || 'std'}`;
+      const soldQty = parseInt(line.quantity) || 0;
+      const alreadyRet = returnedByKey[key] || 0;
+      const remaining = Math.max(0, soldQty - alreadyRet);
+      const unitPrice = parseFloat(line.unit_price) || 0;
+
+      return `
+        <div class="return-line-row">
+          <div>
+            <div style="font-weight: 700; color: #fff; font-size: 0.92rem;">${escapeHtml(line.item_name)}</div>
+            <div style="font-size: 0.78rem; color: var(--text-muted);">
+              المباع: ${soldQty} | المتبقي للإرجاع: <strong style="color: var(--gold-400);">${remaining}</strong> | السعر: ${formatCurrency(unitPrice)}
+            </div>
+          </div>
+          <div style="display: flex; align-items: center; gap: 6px;">
+            <input
+              type="number"
+              min="0"
+              max="${remaining}"
+              value="0"
+              class="form-control inp-return-qty"
+              style="width: 72px; text-align: center; padding: 6px;"
+              data-item-id="${escapeHtml(String(line.item_id))}"
+              data-item-name="${escapeHtml(line.item_name)}"
+              data-size="${escapeHtml(line.size || '')}"
+              data-unit-price="${unitPrice}"
+              ${remaining === 0 ? 'disabled' : ''}
+            >
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    el.returnItemsList.querySelectorAll('.inp-return-qty').forEach(inp => {
+      inp.addEventListener('input', updateReturnRefundTotal);
+    });
+
+    updateReturnRefundTotal();
+    openModal(el.modalInvoiceReturn);
+  }
+
+  function updateReturnRefundTotal() {
+    if (!el.returnItemsList || !el.returnTotalRefund) return;
+    let total = 0;
+    el.returnItemsList.querySelectorAll('.inp-return-qty').forEach(inp => {
+      const maxVal = parseInt(inp.max) || 0;
+      let q = Math.max(0, parseInt(inp.value) || 0);
+      if (q > maxVal) {
+        q = maxVal;
+        inp.value = maxVal;
+      }
+      const p = parseFloat(inp.dataset.unitPrice) || 0;
+      total += q * p;
+    });
+    el.returnTotalRefund.textContent = formatCurrency(total);
   }
 
   // --- Utility Functions ---
